@@ -171,9 +171,9 @@ status_t SnapshotRequestProcessor::ProcessRequest(const CaptureRequest& request)
   block_request.settings = HalCameraMetadata::Clone(request.settings.get());
 
   for (const auto& output_buffer : request.output_buffers) {
-    session_callback_.request_stream_buffers(
-        output_buffer.stream_id, /*buffer_sizes=*/1,
-        &block_request.output_buffers, request.frame_number);
+    session_callback_.request_stream_buffers(output_buffer.stream_id,
+                                             /*buffer_sizes=*/1,
+                                             &block_request.output_buffers);
   }
 
   for (auto& [camera_id, physical_metadata] : request.physical_camera_settings) {

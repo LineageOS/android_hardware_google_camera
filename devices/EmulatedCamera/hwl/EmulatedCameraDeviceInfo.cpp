@@ -21,6 +21,7 @@
 
 #include <inttypes.h>
 #include <log/log.h>
+#include <algorithm>
 
 #include "EmulatedCameraDeviceInfo.h"
 
@@ -777,6 +778,22 @@ status_t EmulatedCameraDeviceInfo::InitializeControlDefaults() {
       }
       available_fps_ranges_.push_back(range);
     }
+    // Sort available_fps_ranges_ to comply with CTS requirements.
+    std::sort(available_fps_ranges_.begin(), available_fps_ranges_.end(),
+              [](const FPSRange& a, const FPSRange& b) {
+                if (a.max_fps != b.max_fps) {
+                  return a.max_fps < b.max_fps;
+                }
+                return a.min_fps < b.min_fps;
+              });
+    // Update the static metadata with sorted ranges.
+    std::vector<int32_t> sorted_ranges;
+    for (const auto& range : available_fps_ranges_) {
+      sorted_ranges.push_back(range.min_fps);
+      sorted_ranges.push_back(range.max_fps);
+    }
+    static_metadata_->Set(ANDROID_CONTROL_AE_AVAILABLE_TARGET_FPS_RANGES,
+                          sorted_ranges.data(), sorted_ranges.size());
   } else {
     ALOGE("%s: No available framerate ranges!", __FUNCTION__);
     return BAD_VALUE;
@@ -1269,8 +1286,8 @@ status_t EmulatedCameraDeviceInfo::InitializeEdgeDefaults() {
     if (ret == OK) {
       available_edge_modes_.insert(entry.data.u8, entry.data.u8 + entry.count);
     } else {
-      ALOGE("%s: No available edge modes!", __FUNCTION__);
-      return BAD_VALUE;
+      ALOGV("%s: No available edge modes!", __FUNCTION__);
+      return InitializeShadingDefaults();
     }
 
     report_edge_mode_ =
@@ -1333,6 +1350,28 @@ status_t EmulatedCameraDeviceInfo::InitializeColorCorrectionDefaults() {
         "abberation!",
         __FUNCTION__);
     return BAD_VALUE;
+  }
+
+  ret = static_metadata_->Get(ANDROID_COLOR_CORRECTION_AVAILABLE_MODES, &entry);
+  if (ret == OK) {
+    std::set<uint8_t> available_color_correction_modes_;
+    available_color_correction_modes_.insert(entry.data.u8,
+                                             entry.data.u8 + entry.count);
+    supports_cct_mode_ = available_color_correction_modes_.find(
+                             ANDROID_COLOR_CORRECTION_MODE_CCT) !=
+                         available_color_correction_modes_.end();
+  }
+
+  ret = static_metadata_->Get(ANDROID_COLOR_CORRECTION_COLOR_TEMPERATURE_RANGE,
+                              &entry);
+  if ((ret == OK) && (entry.count == 2)) {
+    color_temperature_range_[0] = entry.data.i32[0];
+    color_temperature_range_[1] = entry.data.i32[1];
+    color_temperature_range_supported_ = true;
+    // Default to the midpoint of the supported color temperature range.
+    color_temperature_ =
+        color_temperature_range_[0] +
+        (color_temperature_range_[1] - color_temperature_range_[0]) / 2;
   }
 
   if (!available_color_aberration_modes_.empty()) {

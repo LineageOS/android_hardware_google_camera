@@ -44,23 +44,6 @@
   "3",
   "4"
  ],
- "android.control.availableExtendedSceneModeMaxSizes": [
-   "0",
-   "0",
-   "0",
-   "1",
-   "1856",
-   "1392",
-   "64",
-   "1856",
-   "1392"
- ],
- "android.control.availableExtendedSceneModeZoomRatioRanges": [
-    "1.0",
-    "4.0",
-    "1.0",
-    "4.0"
- ],
  "android.control.availableEffects": [
   "0"
  ],
@@ -309,7 +292,6 @@
   "65559",
   "65562",
   "4",
-  "196610",
   "1376256",
   "1376262",
   "655362",
@@ -369,7 +351,6 @@
   "1048576",
   "0",
   "1245187",
-  "196608",
   "1",
   "2",
   "1245186",

@@ -928,6 +928,9 @@ status_t ConvertToHalStreamConfigurationMode(
       *hal_mode =
           google_camera_hal::StreamConfigurationMode::kConstrainedHighSpeed;
       break;
+    case StreamConfigurationMode::VENDOR_MODE_0:
+      *hal_mode = google_camera_hal::StreamConfigurationMode::kVendorMode0;
+      break;
     default:
       ALOGE("%s: Unknown configuration mode %u", __FUNCTION__, aidl_mode);
       return BAD_VALUE;

@@ -15,11 +15,11 @@
  */
 
 #define LOG_TAG "CameraProviderTests"
+#include <gtest/gtest.h>
 #include <log/log.h>
 
-#include <camera_provider.h>
-#include <gtest/gtest.h>
-
+#include "camera_provider.h"
+#include "entry_points.h"
 #include "mock_provider_hwl.h"
 
 namespace android {
@@ -29,12 +29,17 @@ class CameraProviderTest : public ::testing::Test {
  protected:
   void CreateCameraProviderAndCheck(
       std::unique_ptr<MockProviderHwl> mock_provider_hwl = nullptr) {
-    if (mock_provider_hwl == nullptr) {
-      mock_provider_hwl = MockProviderHwl::Create();
+    mock_provider_hwl_ = std::move(mock_provider_hwl);
+    if (mock_provider_hwl_ == nullptr) {
+      mock_provider_hwl_ = MockProviderHwl::Create();
     }
 
     DestroyCameraProvider();
-    provider_ = CameraProvider::Create(std::move(mock_provider_hwl));
+    EntryPoints entry_points = {
+        .create_camera_provider =
+            [this]() { return std::move(mock_provider_hwl_); },
+    };
+    provider_ = CameraProvider::Create(entry_points);
     ASSERT_NE(provider_, nullptr) << "Creating a CameraProvider failed.";
   }
 
@@ -43,6 +48,11 @@ class CameraProviderTest : public ::testing::Test {
   }
 
   std::unique_ptr<CameraProvider> provider_;
+
+ private:
+  // Implementation detail of CreateCameraProviderAndCheck
+  // Must not be accessed in the test cases
+  std::unique_ptr<MockProviderHwl> mock_provider_hwl_;
 };
 
 TEST_F(CameraProviderTest, Create) {

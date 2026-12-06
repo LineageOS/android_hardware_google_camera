@@ -14,18 +14,15 @@
  * limitations under the License.
  */
 
-#ifdef LAZY_SERVICE
-#define LOG_TAG "android.hardware.pixel.camera.provider@2.7-service-lazy"
-#else
-#define LOG_TAG "android.hardware.pixel.camera.provider@2.7-service"
-#endif
+#define LOG_TAG "GCH_Main"
+#include "aidl_service.h"
 
 #include <aidl/android/hardware/camera/provider/ICameraProvider.h>
 #include <android/binder_manager.h>
 #include <android/binder_process.h>
 #include <apex_update_listener.h>
 #include <cutils/properties.h>
-#include <hidl/HidlTransportSupport.h>
+#include <log/log.h>
 #include <malloc.h>
 #include <utils/AndroidThreads.h>
 #include <utils/Errors.h>
@@ -36,27 +33,22 @@
 #include "aidl_camera_build_version.h"
 #include "aidl_camera_provider.h"
 
-using aidl::android::hardware::camera::provider::ICameraProvider;
-using ::android::hardware::camera::provider::implementation::AidlCameraProvider;
+namespace android::hardware::camera {
+namespace {
 
-#ifdef LAZY_SERVICE
-const bool kLazyService = true;
-#else
-const bool kLazyService = false;
-#endif
+using ::aidl::android::hardware::camera::provider::ICameraProvider;
+using ::android::hardware::camera::provider::implementation::AidlCameraProvider;
 
 const std::string kProviderInstance = "/internal/0";
 
-int main() {
+}  // namespace
+
+int CameraServiceMain(const CameraServiceOptions& options) {
   ALOGI("Google camera provider service is starting.");
   timespec start_time;
   clock_gettime(CLOCK_BOOTTIME, &start_time);
   mallopt(M_DECAY_TIME, 1);
-  android::hardware::configureRpcThreadpool(/*maxThreads=*/6,
-                                            /*callerWillJoin=*/true);
 
-  // Don't depend on vndbinder setting up threads in case we stop using them
-  // some day
   ABinderProcess_setThreadPoolMaxThreadCount(6);
   ABinderProcess_startThreadPool();
 
@@ -68,27 +60,27 @@ int main() {
                std::to_string(kHalManifestBuildNumber).c_str());
   property_set("vendor.camera.hal.build_id", kAndroidBuildId);
   auto start_on_update =
-      ApexUpdateListener::Make("com.google.pixel.camera.hal", [](auto, auto) {
+      ApexUpdateListener::Make(options.apex_name, [](auto, auto) {
         ALOGI("APEX version updated. starting.");
         exit(0);
       });
   ALOGI(
-      "Using ApexUpdateListener: %p Start Count: %d Current Version: %s "
+      "Using ApexUpdateListener: %.*s Start Count: %d Current Version: %s "
       "(%" PRId64 ")",
-      start_on_update.get(), start_count, kAndroidBuildId,
-      kHalManifestBuildNumber);
+      static_cast<int>(options.apex_name.size()), options.apex_name.data(),
+      start_count, kAndroidBuildId, kHalManifestBuildNumber);
 #else
   ALOGI("Not using ApexUpdateListener since not running in an apex.");
 #endif
 
   std::shared_ptr<ICameraProvider> camera_provider =
-      AidlCameraProvider::Create();
+      AidlCameraProvider::Create(options.entry_points);
   if (camera_provider == nullptr) {
     return android::NO_INIT;
   }
   std::string instance =
       std::string() + AidlCameraProvider::descriptor + kProviderInstance;
-  if (kLazyService) {
+  if (options.is_lazy) {
     if (AServiceManager_registerLazyService(camera_provider->asBinder().get(),
                                             instance.c_str()) != STATUS_OK) {
       ALOGE("Cannot register AIDL Google camera provider lazy service");
@@ -115,3 +107,5 @@ int main() {
   // In normal operation, the threadpool should never return.
   return EXIT_FAILURE;
 }
+
+}  // namespace android::hardware::camera

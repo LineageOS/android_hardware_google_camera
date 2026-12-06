@@ -22,6 +22,7 @@
 #include "camera_buffer_allocator_hwl.h"
 #include "camera_device_session_hwl.h"
 #include "capture_session.h"
+#include "entry_points.h"
 #include "hal_types.h"
 #include "hwl_types.h"
 
@@ -50,22 +51,29 @@ struct CaptureSessionEntryFuncs {
   CaptureSessionCreateFunc CreateSession;
 };
 
+// Session function invoked to query if particular wrapper stream is supported
+using WrapperStreamConfigSupportedFunc = std::function<bool(
+    CameraDeviceSessionHwl* device_session_hwl,
+    const StreamConfiguration& stream_config,
+    const CreateZslSnapshotProcessBlockFunc& create_zsl_snapshot_process_block)>;
+
 // Session function invoked to create wrapper capture session instance
 using WrapperCaptureSessionCreateFunc =
     std::function<std::unique_ptr<CaptureSession>(
         const StreamConfiguration& stream_config,
-        const std::vector<ExternalCaptureSessionFactory*>&
+        const std::vector<std::unique_ptr<ExternalCaptureSessionFactory>>&
             external_capture_session_entries,
         const std::vector<CaptureSessionEntryFuncs>& capture_session_entries,
         HwlSessionCallback hwl_session_callback,
         CameraBufferAllocatorHwl* camera_buffer_allocator_hwl,
         CameraDeviceSessionHwl* camera_device_session_hwl,
         std::vector<HalStream>* hal_configured_streams,
+        CreateZslSnapshotProcessBlockFunc create_zsl_snapshot_process_block,
         ProcessCaptureResultFunc process_capture_result, NotifyFunc notify)>;
 
 // define entry points to capture session
 struct WrapperCaptureSessionEntryFuncs {
-  StreamConfigSupportedFunc IsStreamConfigurationSupported;
+  WrapperStreamConfigSupportedFunc IsStreamConfigurationSupported;
   WrapperCaptureSessionCreateFunc CreateSession;
 };
 
@@ -77,13 +85,14 @@ std::unique_ptr<CaptureSession> CreateCaptureSession(
     const StreamConfiguration& stream_config,
     const std::vector<WrapperCaptureSessionEntryFuncs>&
         wrapper_capture_session_entries,
-    const std::vector<ExternalCaptureSessionFactory*>&
+    const std::vector<std::unique_ptr<ExternalCaptureSessionFactory>>&
         external_capture_session_entries,
     const std::vector<CaptureSessionEntryFuncs>& capture_session_entries,
     HwlSessionCallback hwl_session_callback,
     CameraBufferAllocatorHwl* camera_buffer_allocator_hwl,
     CameraDeviceSessionHwl* camera_device_session_hwl,
     std::vector<HalStream>* hal_config,
+    CreateZslSnapshotProcessBlockFunc create_zsl_snapshot_process_block,
     ProcessCaptureResultFunc process_capture_result, NotifyFunc notify,
     ProcessBatchCaptureResultFunc process_batch_capture_result = nullptr,
     NotifyBatchFunc notify_batch = nullptr,

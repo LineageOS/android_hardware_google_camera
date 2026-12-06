@@ -172,6 +172,7 @@ const std::vector<VendorTagSection>& VendorTagManager::GetTags() const {
 void VendorTagManager::Reset() {
   std::lock_guard<std::mutex> lock(api_mutex_);
   vendor_tag_map_.clear();
+  vendor_tag_inverse_map_.clear();
   tag_sections_.clear();
   set_camera_metadata_vendor_ops(nullptr);
 }

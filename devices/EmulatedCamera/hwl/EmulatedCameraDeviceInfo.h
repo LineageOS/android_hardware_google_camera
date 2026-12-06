@@ -68,6 +68,11 @@ struct EmulatedCameraDeviceInfo {
 
   // android.colorcorrection.*
   std::set<uint8_t> available_color_aberration_modes_;
+  bool supports_cct_mode_ = false;
+  int32_t color_temperature_ = 5000;
+  int32_t color_tint_ = 0;
+  int32_t color_temperature_range_[2] = {0, 0};
+  bool color_temperature_range_supported_ = false;
 
   // android.edge.*
   std::set<uint8_t> available_edge_modes_;

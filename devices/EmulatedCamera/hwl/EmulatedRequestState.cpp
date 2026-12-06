@@ -983,6 +983,15 @@ std::unique_ptr<HwlPipelineResult> EmulatedRequestState::InitializeResult(
 
   result->result_metadata->Set(ANDROID_INFO_DEVICE_TYPE, &info.device_type_, 1);
 
+  if (info.supports_cct_mode_) {
+    if (info.awb_mode_ == ANDROID_CONTROL_AWB_MODE_AUTO) {
+      result->result_metadata->Set(ANDROID_COLOR_CORRECTION_COLOR_TEMPERATURE,
+                                   &info.color_temperature_, 1);
+      result->result_metadata->Set(ANDROID_COLOR_CORRECTION_COLOR_TINT,
+                                   &info.color_tint_, 1);
+    }
+  }
+
   if (info.ae_mode_ == ANDROID_CONTROL_AE_MODE_OFF) {
     // AE Priority mode should not work with AE mode OFF
     uint8_t ae_priority_mode_off = ANDROID_CONTROL_AE_PRIORITY_MODE_OFF;

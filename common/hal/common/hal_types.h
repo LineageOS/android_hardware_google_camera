@@ -147,7 +147,8 @@ struct Stream {
 // ::android::hardware::camera::device::V3_2::StreamConfigurationMode;
 enum class StreamConfigurationMode : uint32_t {
   kNormal = 0,
-  kConstrainedHighSpeed,
+  kConstrainedHighSpeed = 1,
+  kVendorMode0 = 0x8000,
 };
 
 // See the definition of

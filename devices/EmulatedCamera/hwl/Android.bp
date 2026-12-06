@@ -152,3 +152,28 @@ cc_library_static {
         "-Werror",
     ],
 }
+
+cc_binary {
+    name: "android.hardware.camera.provider@2.7-service-google",
+    vendor: true,
+    compile_multilib: "first",
+    relative_install_path: "hw",
+    srcs: [
+        "main.cc",
+    ],
+    shared_libs: [
+        "libgooglecamerahalservice",
+        "libgooglecamerahal",
+        "liblog",
+        "libutils",
+    ],
+    vintf_fragment_modules: ["hardware_camera_vintf"],
+    init_rc: select(soong_config_variable("gch", "use_lazy_hal"), {
+        true: ["android.hardware.camera.provider@2.7-service-google-lazy.rc"],
+        default: ["android.hardware.camera.provider@2.7-service-google.rc"],
+    }),
+    cflags: select(soong_config_variable("gch", "use_lazy_hal"), {
+        true: ["-DLAZY_SERVICE=true"],
+        default: [],
+    }),
+}

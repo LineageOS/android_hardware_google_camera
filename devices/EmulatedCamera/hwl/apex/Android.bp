@@ -32,7 +32,7 @@ apex_defaults {
     // Install the apex in /vendor/apex
     soc_specific: true,
     binaries: [
-        "android.hardware.camera.provider@2.7-service-google",
+        "//hardware/google/camera/devices/EmulatedCamera:android.hardware.camera.provider@2.7-service-google",
     ],
     overrides: [
         "android.hardware.camera.provider@2.7-impl-google",

@@ -44,6 +44,7 @@ cc_library {
         "hwl_buffer_allocator_tests.cc",
         "internal_stream_manager_tests.cc",
         "mock_device_session_hwl.cc",
+        "pending_requests_tracker_test.cc",
         "pipeline_request_id_manager_tests.cc",
         "process_block_tests.cc",
         "request_processor_tests.cc",

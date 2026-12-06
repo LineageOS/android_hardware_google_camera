@@ -1,4 +1,4 @@
-service vendor.camera-provider-2-7-google /vendor/bin/hw/android.hardware.camera.provider@2.7-service-google-lazy
+service vendor.camera-provider-2-7-google /vendor/bin/hw/android.hardware.camera.provider@2.7-service-google
     interface aidl android.hardware.camera.provider.ICameraProvider/internal/0
     oneshot
     disabled

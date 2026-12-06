@@ -34,13 +34,12 @@ cc_library_headers {
 
 cc_defaults {
     name: "google_camera_hal_defaults",
-    defaults: ["hidl_defaults"],
     cflags: [
         "-O3",
         "-Werror",
     ],
     header_libs: [
-        "//hardware/google/camera:libgooglecamerahal_headers",
+        "libgooglecamerahal_headers",
         "libhardware_headers",
     ],
 }

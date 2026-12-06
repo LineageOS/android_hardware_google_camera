@@ -15,25 +15,24 @@
  */
 
 #define LOG_TAG "CameraDeviceTests"
-#include <log/log.h>
-
-#include <camera_device.h>
 #include <gtest/gtest.h>
+#include <log/log.h>
 #include <system/camera_metadata.h>
 
+#include "camera_device.h"
 #include "mock_device_hwl.h"
 
 namespace android {
 namespace google_camera_hal {
 
 TEST(CameraDeviceTests, Create) {
-  auto device = CameraDevice::Create(nullptr);
+  auto device = CameraDevice::Create(nullptr, {});
   EXPECT_EQ(device, nullptr);
 
   auto mock_device_hwl = MockDeviceHwl::Create();
   ASSERT_NE(mock_device_hwl, nullptr);
 
-  device = CameraDevice::Create(std::move(mock_device_hwl));
+  device = CameraDevice::Create(std::move(mock_device_hwl), {});
   EXPECT_NE(device, nullptr);
 }
 
@@ -44,7 +43,7 @@ TEST(CameraDeviceTests, GetPublicCameraId) {
   uint32_t camera_id = 5;
   mock_device_hwl->camera_id_ = camera_id;
 
-  auto device = CameraDevice::Create(std::move(mock_device_hwl));
+  auto device = CameraDevice::Create(std::move(mock_device_hwl), {});
   ASSERT_NE(device, nullptr);
 
   EXPECT_EQ(device->GetPublicCameraId(), camera_id);
@@ -56,7 +55,7 @@ void TestResourceCost(const CameraResourceCost& resource_cost) {
 
   mock_device_hwl->resource_cost_ = resource_cost;
 
-  auto device = CameraDevice::Create(std::move(mock_device_hwl));
+  auto device = CameraDevice::Create(std::move(mock_device_hwl), {});
   ASSERT_NE(device, nullptr);
 
   EXPECT_EQ(device->GetResourceCost(nullptr), BAD_VALUE);
@@ -87,7 +86,7 @@ TEST(CameraDeviceTests, SetTorchMode) {
   auto mock_device_hwl = MockDeviceHwl::Create();
   ASSERT_NE(mock_device_hwl, nullptr);
 
-  auto device = CameraDevice::Create(std::move(mock_device_hwl));
+  auto device = CameraDevice::Create(std::move(mock_device_hwl), {});
   ASSERT_NE(device, nullptr);
 
   EXPECT_EQ(device->SetTorchMode(TorchMode::kOff), OK);
@@ -99,7 +98,7 @@ TEST(CameraDeviceTests, TurnOnTorchWithStrengthLevel) {
   ASSERT_NE(mock_device_hwl, nullptr);
   int32_t new_torch_strength = 5;
 
-  auto device = CameraDevice::Create(std::move(mock_device_hwl));
+  auto device = CameraDevice::Create(std::move(mock_device_hwl), {});
   ASSERT_NE(device, nullptr);
 
   EXPECT_EQ(device->TurnOnTorchWithStrengthLevel(new_torch_strength), OK);
@@ -115,7 +114,7 @@ TEST(CameraDeviceTests, DumpState) {
   std::string test_string = "CameraDeviceTests_DumpState";
   mock_device_hwl->dump_string_ = "\n" + test_string + "\n";
 
-  auto device = CameraDevice::Create(std::move(mock_device_hwl));
+  auto device = CameraDevice::Create(std::move(mock_device_hwl), {});
   ASSERT_NE(device, nullptr);
 
   // Dump to an invalid file descriptor.
@@ -148,7 +147,7 @@ TEST(CameraDeviceTests, CreateCameraDeviceSession) {
   auto mock_device_hwl = MockDeviceHwl::Create();
   ASSERT_NE(mock_device_hwl, nullptr);
 
-  auto device = CameraDevice::Create(std::move(mock_device_hwl));
+  auto device = CameraDevice::Create(std::move(mock_device_hwl), {});
   ASSERT_NE(device, nullptr);
 
   std::unique_ptr<CameraDeviceSession> session[2];

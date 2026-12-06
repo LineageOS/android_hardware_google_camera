@@ -22,7 +22,6 @@
 #include "zsl_snapshot_capture_session.h"
 
 #include <android-base/properties.h>
-#include <dlfcn.h>
 #include <log/log.h>
 #include <sys/stat.h>
 #include <utils/Trace.h>
@@ -39,17 +38,6 @@
 namespace android {
 namespace google_camera_hal {
 namespace {
-
-#if GCH_HWL_USE_DLOPEN
-// HAL external process block library path
-#if defined(_LP64)
-constexpr char kExternalProcessBlockDir[] =
-    "/vendor/lib64/camera/google_proprietary/";
-#else  // defined(_LP64)
-constexpr char kExternalProcessBlockDir[] =
-    "/vendor/lib/camera/google_proprietary/";
-#endif
-#endif  // GCH_HWL_USE_DLOPEN
 
 constexpr char k3PZslEverywhereEnabled[] =
     "vendor.camera.debug.3p_zsl_everywhere_enabled";
@@ -97,63 +85,19 @@ bool IsSwDenoiseSnapshotCompatible(const CaptureRequest& request) {
 std::unique_ptr<ProcessBlock>
 ZslSnapshotCaptureSession::CreateSnapshotProcessBlock() {
   ATRACE_CALL();
-#if GCH_HWL_USE_DLOPEN
-  bool found_process_block = false;
-  for (const auto& lib_path :
-       utils::FindLibraryPaths(kExternalProcessBlockDir)) {
-    ALOGI("%s: Loading %s", __FUNCTION__, lib_path.c_str());
-    void* lib_handle = nullptr;
-    lib_handle = dlopen(lib_path.c_str(), RTLD_NOW);
-    if (lib_handle == nullptr) {
-      ALOGW("Failed loading %s.", lib_path.c_str());
-      continue;
-    }
-
-    GetProcessBlockFactoryFunc external_process_block_t =
-        reinterpret_cast<GetProcessBlockFactoryFunc>(
-            dlsym(lib_handle, "GetProcessBlockFactory"));
-    if (external_process_block_t == nullptr) {
-      ALOGE("%s: dlsym failed (%s) when loading %s.", __FUNCTION__,
-            "GetProcessBlockFactoryFunc", lib_path.c_str());
-      dlclose(lib_handle);
-      lib_handle = nullptr;
-      continue;
-    }
-
-    if (external_process_block_t()->GetBlockName() == "SnapshotProcessBlock") {
-      snapshot_process_block_factory_ = external_process_block_t;
-      snapshot_process_block_lib_handle_ = lib_handle;
-      found_process_block = true;
-      break;
-    }
-  }
-  if (!found_process_block) {
-    ALOGE("%s: snapshot process block does not exist", __FUNCTION__);
-    return nullptr;
-  }
-
-  return snapshot_process_block_factory_()->CreateProcessBlock(
-      camera_device_session_hwl_);
-#else
-  if (GetSnapshotProcessBlockFactory == nullptr) {
-    ALOGE("%s: snapshot process block does not exist", __FUNCTION__);
-    return nullptr;
-  }
-  snapshot_process_block_factory_ = GetSnapshotProcessBlockFactory;
-  return GetSnapshotProcessBlockFactory()->CreateProcessBlock(
-      camera_device_session_hwl_);
-#endif
+  // Constructor enforces that the functor is non-null, no need to check again
+  return create_zsl_snapshot_process_block_(camera_device_session_hwl_);
 }
 
 bool ZslSnapshotCaptureSession::IsStreamConfigurationSupported(
     CameraDeviceSessionHwl* device_session_hwl,
-    const StreamConfiguration& stream_config) {
+    const StreamConfiguration& stream_config,
+    const CreateZslSnapshotProcessBlockFunc& create_zsl_snapshot_process_block) {
   ATRACE_CALL();
-#if GCH_HWL_USE_DLOPEN
-  ALOGE("%s: GCH_HWL_USE_DLOPEN is not supported", __FUNCTION__);
-  return false;
-#endif
-
+  if (!create_zsl_snapshot_process_block) {
+    ALOGI("%s: snapshot process block creator does not exist", __FUNCTION__);
+    return false;
+  }
   if (device_session_hwl == nullptr) {
     ALOGE("%s: device_session_hwl is nullptr", __FUNCTION__);
     return false;
@@ -192,9 +136,7 @@ bool ZslSnapshotCaptureSession::IsStreamConfigurationSupported(
     }
     if (utils::IsJPEGSnapshotStream(stream) ||
         utils::IsYUVSnapshotStream(stream)) {
-      if (utils::IsSoftwareDenoiseEligibleSnapshotStream(stream)) {
-        has_eligible_snapshot_stream = true;
-      }
+      has_eligible_snapshot_stream = true;
     } else if (utils::IsPreviewStream(stream)) {
       has_preview_stream = true;
       if (utils::IsHdrStream(stream)) {
@@ -228,28 +170,30 @@ bool ZslSnapshotCaptureSession::IsStreamConfigurationSupported(
 
 std::unique_ptr<CaptureSession> ZslSnapshotCaptureSession::Create(
     const StreamConfiguration& stream_config,
-    const std::vector<ExternalCaptureSessionFactory*>&
+    const std::vector<std::unique_ptr<ExternalCaptureSessionFactory>>&
         external_capture_session_entries,
     const std::vector<CaptureSessionEntryFuncs>& capture_session_entries,
     HwlSessionCallback hwl_session_callback,
     CameraBufferAllocatorHwl* camera_buffer_allocator_hwl,
     CameraDeviceSessionHwl* camera_device_session_hwl,
     std::vector<HalStream>* hal_configured_streams,
+    CreateZslSnapshotProcessBlockFunc create_zsl_snapshot_process_block,
     ProcessCaptureResultFunc process_capture_result, NotifyFunc notify) {
   ATRACE_CALL();
   auto session =
       std::unique_ptr<ZslSnapshotCaptureSession>(new ZslSnapshotCaptureSession(
           external_capture_session_entries, capture_session_entries,
-          hwl_session_callback, camera_buffer_allocator_hwl,
-          camera_device_session_hwl));
+          std::move(hwl_session_callback), camera_buffer_allocator_hwl,
+          camera_device_session_hwl,
+          std::move(create_zsl_snapshot_process_block)));
   if (session == nullptr) {
     ALOGE("%s: Creating ZslSnapshotCaptureSession failed.", __FUNCTION__);
     return nullptr;
   }
 
   status_t res = session->Initialize(camera_device_session_hwl, stream_config,
-                                     process_capture_result, notify,
-                                     hal_configured_streams);
+                                     std::move(process_capture_result),
+                                     std::move(notify), hal_configured_streams);
   if (res != OK) {
     ALOGE("%s: Initializing ZslSnapshotCaptureSession failed: %s (%d).",
           __FUNCTION__, strerror(-res), res);
@@ -266,10 +210,7 @@ ZslSnapshotCaptureSession::~ZslSnapshotCaptureSession() {
   if (camera_device_session_hwl_ != nullptr) {
     camera_device_session_hwl_->DestroyPipelines();
   }
-  // Need to explicitly release SnapshotProcessBlock by releasing
-  // SnapshotRequestProcessor before the lib handle is released.
   release_thread.join();
-  dlclose(snapshot_process_block_lib_handle_);
 
   ALOGI("%s: finished", __FUNCTION__);
 }
@@ -597,17 +538,25 @@ status_t ZslSnapshotCaptureSession::PurgeHalConfiguredStream(
 }
 
 ZslSnapshotCaptureSession::ZslSnapshotCaptureSession(
-    const std::vector<ExternalCaptureSessionFactory*>&
+    const std::vector<std::unique_ptr<ExternalCaptureSessionFactory>>&
         external_capture_session_entries,
     const std::vector<CaptureSessionEntryFuncs>& capture_session_entries,
     HwlSessionCallback hwl_session_callback,
     CameraBufferAllocatorHwl* camera_buffer_allocator_hwl,
-    CameraDeviceSessionHwl* camera_device_session_hwl)
+    CameraDeviceSessionHwl* camera_device_session_hwl,
+    CreateZslSnapshotProcessBlockFunc create_zsl_snapshot_process_block)
     : external_capture_session_entries_(external_capture_session_entries),
       capture_session_entries_(capture_session_entries),
-      hwl_session_callback_(hwl_session_callback),
+      hwl_session_callback_(std::move(hwl_session_callback)),
       camera_buffer_allocator_hwl_(camera_buffer_allocator_hwl),
-      camera_device_session_hwl_(camera_device_session_hwl) {
+      camera_device_session_hwl_(camera_device_session_hwl),
+      create_zsl_snapshot_process_block_(
+          std::move(create_zsl_snapshot_process_block)) {
+  if (create_zsl_snapshot_process_block_ == nullptr) {
+    LOG_ALWAYS_FATAL(
+        "Attempted to create ZslSnapshotCaptureSession with null "
+        "create_zsl_snapshot_process_block");
+  }
 }
 
 status_t ZslSnapshotCaptureSession::Initialize(
@@ -616,7 +565,8 @@ status_t ZslSnapshotCaptureSession::Initialize(
     ProcessCaptureResultFunc process_capture_result, NotifyFunc notify,
     std::vector<HalStream>* hal_configured_streams) {
   ATRACE_CALL();
-  if (!IsStreamConfigurationSupported(camera_device_session_hwl, stream_config)) {
+  if (!IsStreamConfigurationSupported(camera_device_session_hwl, stream_config,
+                                      create_zsl_snapshot_process_block_)) {
     ALOGE("%s: stream configuration is not supported.", __FUNCTION__);
     return BAD_VALUE;
   }
@@ -750,7 +700,18 @@ status_t ZslSnapshotCaptureSession::ProcessRequest(const CaptureRequest& request
 
 status_t ZslSnapshotCaptureSession::Flush() {
   ATRACE_CALL();
-  return realtime_request_processor_->Flush();
+  status_t res = realtime_request_processor_->Flush();
+  if (res != OK) {
+    ALOGE("%s: realtime_request_processor_->Flush() failed: %d", __FUNCTION__,
+          res);
+    return res;
+  }
+  res = snapshot_request_processor_->Flush();
+  if (res != OK) {
+    ALOGE("%s: snapshot_request_processor_->Flush() failed: %d", __FUNCTION__,
+          res);
+  }
+  return res;
 }
 
 void ZslSnapshotCaptureSession::RepeatingRequestEnd(

@@ -27,6 +27,7 @@
 #endif
 
 #include "camera_provider.h"
+#include "entry_points.h"
 
 namespace android {
 namespace hardware {
@@ -50,7 +51,8 @@ using ndk::ScopedAStatus;
 class AidlCameraProvider : public BnCameraProvider {
  public:
   static const std::string kProviderName;
-  static std::shared_ptr<AidlCameraProvider> Create();
+  static std::shared_ptr<AidlCameraProvider> Create(
+      const google_camera_hal::EntryPoints& entry_points);
   virtual ~AidlCameraProvider() = default;
 
   binder_status_t dump(int fd, const char**, uint32_t) override;
@@ -83,7 +85,7 @@ class AidlCameraProvider : public BnCameraProvider {
  private:
   static const std::regex kDeviceNameRegex;
 
-  status_t Initialize();
+  status_t Initialize(const google_camera_hal::EntryPoints& entry_points);
 
   // Parse device version and camera ID.
   bool ParseDeviceName(const std::string& device_name,

@@ -36,7 +36,7 @@ namespace google_camera_hal {
 
 std::unique_ptr<CaptureSessionWrapperProcessBlock>
 CaptureSessionWrapperProcessBlock::Create(
-    const std::vector<ExternalCaptureSessionFactory*>&
+    const std::vector<std::unique_ptr<ExternalCaptureSessionFactory>>&
         external_capture_session_entries,
     const std::vector<CaptureSessionEntryFuncs>& capture_session_entries,
     HwlSessionCallback hwl_session_callback,
@@ -74,7 +74,7 @@ bool CaptureSessionWrapperProcessBlock::IsSupported(
 }
 
 CaptureSessionWrapperProcessBlock::CaptureSessionWrapperProcessBlock(
-    const std::vector<ExternalCaptureSessionFactory*>&
+    const std::vector<std::unique_ptr<ExternalCaptureSessionFactory>>&
         external_capture_session_entries,
     const std::vector<CaptureSessionEntryFuncs>& capture_session_entries,
     HwlSessionCallback hwl_session_callback,
@@ -133,7 +133,9 @@ status_t CaptureSessionWrapperProcessBlock::ConfigureStreams(
       stream_config, /*wrapper_capture_session_entries=*/{},
       external_capture_session_entries_, capture_session_entries_,
       hwl_session_callback_, camera_buffer_allocator_hwl_,
-      camera_device_session_hwl_, hal_config_, process_capture_result_, notify_);
+      camera_device_session_hwl_, hal_config_,
+      /*create_zsl_snapshot_process_block=*/{}, process_capture_result_,
+      notify_);
   if (embedded_capture_session_ == nullptr) {
     ALOGE("%s: Not able to create embedded capture session.", __FUNCTION__);
     return BAD_VALUE;

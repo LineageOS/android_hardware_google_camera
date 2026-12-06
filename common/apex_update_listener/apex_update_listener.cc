@@ -6,39 +6,25 @@
 #include <tinyxml2.h>
 
 #include <cstdlib>
-#include <fstream>
 #include <memory>
-#include <optional>
 #include <set>
-#include <sstream>
-#include <streambuf>
 #include <string>
 #include <vector>
 
 #undef LOG_TAG
 #define LOG_TAG "apex_update_listener"
 
-namespace {
-
-template <typename T>
-std::string ToString(const T& value) {
-  std::stringstream stream;
-  stream << value;
-  return stream.str();
-}
-
-}  // namespace
-
-ApexUpdateListener::ApexUpdateListener(
-    ApexUpdateListener::Sigil, const std::string& apex_name,
-    const std::string& apex_info_list_file_name, CallbackFunction callback,
-    int fd, int wd, const std::set<Info>& last_info)
-    : apex_name_(apex_name),
-      apex_info_list_file_name_(apex_info_list_file_name),
+ApexUpdateListener::ApexUpdateListener(ApexUpdateListener::Sigil,
+                                       std::string apex_name,
+                                       std::string apex_info_list_file_name,
+                                       CallbackFunction callback, int fd,
+                                       int wd, std::set<Info> last_info)
+    : apex_name_(std::move(apex_name)),
+      apex_info_list_file_name_(std::move(apex_info_list_file_name)),
       callback_function_(callback),
       file_descriptor_(fd),
       watch_descriptor_(wd),
-      last_info_(last_info),
+      last_info_(std::move(last_info)),
       thread_(&ApexUpdateListener::ThreadFunction, this) {
 }
 
@@ -55,20 +41,21 @@ ApexUpdateListener::~ApexUpdateListener() {
   }
 }
 std::unique_ptr<ApexUpdateListener> ApexUpdateListener::Make(
-    const std::string& apex_name, CallbackFunction callback,
+    std::string_view apex_name, CallbackFunction callback,
     bool invoke_with_initial_version,
-    const std::string& apex_info_list_file_name) {
+    std::string_view apex_info_list_file_name) {
   int file_descriptor = inotify_init();
   if (file_descriptor < 0) {
     ALOGE("Failed to inotify_init(): %s (%d)", strerror(errno), errno);
     return nullptr;
   }
-  int watch_descriptor = inotify_add_watch(
-      file_descriptor, std::string(apex_info_list_file_name).c_str(),
-      IN_MODIFY | IN_CREATE | IN_DELETE);
+  std::string apex_info_list_file_name_s(apex_info_list_file_name);
+  int watch_descriptor =
+      inotify_add_watch(file_descriptor, apex_info_list_file_name_s.c_str(),
+                        IN_MODIFY | IN_CREATE | IN_DELETE);
   if (watch_descriptor < 0) {
     ALOGE("Failed to inotify_add_watch(%s): %s (%d)",
-          std::string(apex_info_list_file_name).c_str(), strerror(errno), errno);
+          apex_info_list_file_name_s.c_str(), strerror(errno), errno);
     close(file_descriptor);
     return nullptr;
   }
@@ -76,77 +63,80 @@ std::unique_ptr<ApexUpdateListener> ApexUpdateListener::Make(
     ALOGE("Called with null callback");
     return nullptr;
   }
-  auto last_info = TrySlurpInfo(apex_name, apex_info_list_file_name);
-  if (!last_info.has_value()) {
-    ALOGE("Could not slurp info from %s for package %s",
-          std::string(apex_info_list_file_name).c_str(),
-          std::string(apex_name).c_str());
+  std::string apex_name_s(apex_name);
+  std::set<Info> last_info =
+      TrySlurpInfo(apex_name_s, apex_info_list_file_name_s);
+  if (last_info.empty()) {
+    ALOGE("File %s did not have any information about %s",
+          apex_info_list_file_name_s.c_str(), apex_name_s.c_str());
     return nullptr;
   }
   if (invoke_with_initial_version) {
-    callback(std::set<Info>(), *last_info);
+    callback({}, last_info);
   }
 
   return std::make_unique<ApexUpdateListener>(
-      Sigil{}, apex_name, apex_info_list_file_name, callback, file_descriptor,
-      watch_descriptor, *last_info);
+      Sigil{}, std::move(apex_name_s), std::move(apex_info_list_file_name_s),
+      callback, file_descriptor, watch_descriptor, std::move(last_info));
 }
 
-std::optional<std::set<ApexUpdateListener::Info>>
-ApexUpdateListener::TrySlurpInfo(const std::string& apex_name,
-                                 const std::string& apex_info_list_file_name) {
+std::set<ApexUpdateListener::Info> ApexUpdateListener::TrySlurpInfo(
+    const std::string& apex_name, const std::string& apex_info_list_file_name) {
+  constexpr std::string_view kTrue = "true";
   tinyxml2::XMLDocument xml_doc;
-  auto status = xml_doc.LoadFile(apex_info_list_file_name.c_str());
+  tinyxml2::XMLError status = xml_doc.LoadFile(apex_info_list_file_name.c_str());
   if (status != tinyxml2::XML_SUCCESS) {
     ALOGE("XML parsing failed: %d", status);
-    return std::nullopt;
+    return {};
   }
   tinyxml2::XMLElement* apex_info_list =
       xml_doc.FirstChildElement("apex-info-list");
   if (!apex_info_list) {
     ALOGE("XML did not contain apex-info-list");
-    return std::nullopt;
+    return {};
   }
   std::set<ApexUpdateListener::Info> ret;
   for (tinyxml2::XMLElement* apex_info =
            apex_info_list->FirstChildElement("apex-info");
        apex_info != nullptr;
        apex_info = apex_info->NextSiblingElement("apex-info")) {
-    if (apex_info->Attribute("moduleName", apex_name.c_str())) {
-      Info info{.module_name = apex_name.c_str()};
-      auto module_path = apex_info->Attribute("modulePath");
-      auto preinstalled_module_path =
-          apex_info->Attribute("preinstalledModulePath");
-      auto version_code = apex_info->Attribute("versionCode");
-      auto version_name = apex_info->Attribute("versionName");
-      auto is_active = apex_info->Attribute("isActive");
-      auto is_factory = apex_info->Attribute("isFactory");
-      if (module_path) {
-        info.module_path = module_path;
-      }
-      if (preinstalled_module_path) {
-        info.preinstalled_module_path = preinstalled_module_path;
-      }
-      if (version_code) {
-        info.version_code = std::strtol(version_code, nullptr, 10);
-      }
-      if (version_name) {
-        info.version_name = version_name;
-      }
-      if (is_active) {
-        info.is_active = !strcmp(is_active, "true");
-      }
-      if (is_factory) {
-        info.is_factory = !strcmp(is_factory, "true");
-      }
-      ret.insert(info);
+    // Skip infos where the moduleName attribute doesn't match apex_name.
+    if (apex_info->Attribute("moduleName", apex_name.c_str()) == nullptr) {
+      continue;
     }
+
+    // Populate info from XML attributes.
+    Info info{.module_name = apex_name};
+    if (const char* module_path = apex_info->Attribute("modulePath");
+        module_path != nullptr) {
+      info.module_path = module_path;
+    }
+    if (const char* preinstalled_module_path =
+            apex_info->Attribute("preinstalledModulePath");
+        preinstalled_module_path != nullptr) {
+      info.preinstalled_module_path = preinstalled_module_path;
+    }
+    if (const char* version_code = apex_info->Attribute("versionCode");
+        version_code != nullptr) {
+      info.version_code = std::strtol(version_code, nullptr, 10);
+    }
+    if (const char* version_name = apex_info->Attribute("versionName");
+        version_name != nullptr) {
+      info.version_name = version_name;
+    }
+    if (const char* is_active = apex_info->Attribute("isActive");
+        is_active != nullptr) {
+      info.is_active = (is_active == kTrue);
+    }
+    if (const char* is_factory = apex_info->Attribute("isFactory"); is_factory) {
+      info.is_factory = (is_factory == kTrue);
+    }
+    ret.insert(info);
   }
-  if (ret.size()) {
-    return ret;
+  if (ret.empty()) {
+    ALOGE("XML did not contain any apex-info about %s", apex_name.c_str());
   }
-  ALOGE("XML did not contain any apex-info about %s", apex_name.c_str());
-  return std::nullopt;
+  return ret;
 }
 
 void ApexUpdateListener::ThreadFunction() {
@@ -155,8 +145,8 @@ void ApexUpdateListener::ThreadFunction() {
   std::vector<struct inotify_event> events(event_number);
   pthread_setname_np(pthread_self(), "ApexListener");
   do {
-    auto length = read(file_descriptor_, events.data(),
-                       event_number * sizeof(inotify_event));
+    ssize_t length = read(file_descriptor_, events.data(),
+                          event_number * sizeof(inotify_event));
     if (length == -EINTR) {
       continue;  // Interrupted by signal, try again
     }
@@ -185,12 +175,10 @@ void ApexUpdateListener::ThreadFunction() {
       if (event.mask & IN_DELETE) {
         continue;
       }
-      auto info = TrySlurpInfo(apex_name_, apex_info_list_file_name_);
-      if (info.has_value()) {
-        if (*info != last_info_ && callback_function_) {
-          callback_function_(last_info_, *info);
-          last_info_ = *info;
-        }
+      std::set<Info> info = TrySlurpInfo(apex_name_, apex_info_list_file_name_);
+      if (!info.empty() && info != last_info_ && callback_function_) {
+        callback_function_(last_info_, info);
+        last_info_ = info;
       }
     }
   } while (running_);

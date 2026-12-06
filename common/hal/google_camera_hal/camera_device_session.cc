@@ -63,7 +63,8 @@ std::vector<WrapperCaptureSessionEntryFuncs>
 
 std::unique_ptr<CameraDeviceSession> CameraDeviceSession::Create(
     std::unique_ptr<CameraDeviceSessionHwl> device_session_hwl,
-    std::vector<GetCaptureSessionFactoryFunc> external_session_factory_entries,
+    CreateCaptureSessionFactoryFunc create_capture_session_factory,
+    CreateZslSnapshotProcessBlockFunc create_zsl_snapshot_process_block,
     CameraBufferAllocatorHwl* camera_allocator_hwl) {
   ATRACE_CALL();
   if (device_session_hwl == nullptr) {
@@ -83,7 +84,8 @@ std::unique_ptr<CameraDeviceSession> CameraDeviceSession::Create(
 
   status_t res =
       session->Initialize(std::move(device_session_hwl), camera_allocator_hwl,
-                          external_session_factory_entries);
+                          std::move(create_capture_session_factory),
+                          std::move(create_zsl_snapshot_process_block));
   if (res != OK) {
     ALOGE("%s: Initializing CameraDeviceSession failed: %s (%d).", __FUNCTION__,
           strerror(-res), res);
@@ -352,11 +354,11 @@ void CameraDeviceSession::InitializeCallbacks() {
                  const std::vector<StreamGroupState>& state) {
             OverridePendingRequest(frame_number, state);
           });
-  hwl_session_callback_.request_stream_buffers = HwlRequestBuffersFunc(
-      [this](int32_t stream_id, uint32_t num_buffers,
-             std::vector<StreamBuffer>* buffers, uint32_t frame_number) {
-        return RequestBuffersFromStreamBufferCacheManager(
-            stream_id, num_buffers, buffers, frame_number);
+  hwl_session_callback_.request_stream_buffers =
+      HwlRequestBuffersFunc([this](int32_t stream_id, uint32_t num_buffers,
+                                   std::vector<StreamBuffer>* buffers) {
+        return RequestBuffersFromStreamBufferCacheManager(stream_id,
+                                                          num_buffers, buffers);
       });
 
   hwl_session_callback_.return_stream_buffers =
@@ -394,7 +396,8 @@ status_t CameraDeviceSession::InitializeBufferManagement(
 status_t CameraDeviceSession::Initialize(
     std::unique_ptr<CameraDeviceSessionHwl> device_session_hwl,
     CameraBufferAllocatorHwl* camera_allocator_hwl,
-    std::vector<GetCaptureSessionFactoryFunc> external_session_factory_entries) {
+    CreateCaptureSessionFactoryFunc create_capture_session_factory,
+    CreateZslSnapshotProcessBlockFunc create_zsl_snapshot_process_block) {
   ATRACE_CALL();
   if (device_session_hwl == nullptr) {
     ALOGE("%s: device_session_hwl cannot be nullptr.", __FUNCTION__);
@@ -408,6 +411,8 @@ status_t CameraDeviceSession::Initialize(
   camera_id_ = device_session_hwl->GetCameraId();
   device_session_hwl_ = std::move(device_session_hwl);
   camera_allocator_hwl_ = camera_allocator_hwl;
+  create_zsl_snapshot_process_block_ =
+      std::move(create_zsl_snapshot_process_block);
 
   GraphicBufferMapper::preloadHal();
   InitializeCallbacks();
@@ -445,7 +450,7 @@ status_t CameraDeviceSession::Initialize(
     return res;
   }
 
-  res = LoadExternalCaptureSession(external_session_factory_entries);
+  res = LoadExternalCaptureSession(std::move(create_capture_session_factory));
   if (res != OK) {
     ALOGE("%s: Loading external capture sessions failed: %s(%d)", __FUNCTION__,
           strerror(-res), res);
@@ -564,7 +569,7 @@ void CameraDeviceSession::DeriveGroupedStreamIdMap() {
 }
 
 status_t CameraDeviceSession::LoadExternalCaptureSession(
-    std::vector<GetCaptureSessionFactoryFunc> external_session_factory_entries) {
+    CreateCaptureSessionFactoryFunc create_capture_session_factory) {
   ATRACE_CALL();
 
   if (external_capture_session_entries_.size() > 0) {
@@ -573,16 +578,14 @@ status_t CameraDeviceSession::LoadExternalCaptureSession(
     return OK;
   }
 
-  for (const auto& external_session_factory_t :
-       external_session_factory_entries) {
-    ExternalCaptureSessionFactory* external_session =
-        external_session_factory_t();
+  if (create_capture_session_factory) {
+    std::unique_ptr<ExternalCaptureSessionFactory> external_session =
+        create_capture_session_factory();
     if (!external_session) {
       ALOGE("%s: External session may be incomplete", __FUNCTION__);
-      continue;
+      return OK;
     }
-
-    external_capture_session_entries_.push_back(external_session);
+    external_capture_session_entries_.push_back(std::move(external_session));
   }
 
   return OK;
@@ -596,9 +599,6 @@ CameraDeviceSession::~CameraDeviceSession() {
   capture_session_ = nullptr;
   device_session_hwl_ = nullptr;
 
-  for (auto external_session : external_capture_session_entries_) {
-    delete external_session;
-  }
   external_capture_session_entries_.clear();
 
   FreeImportedBufferHandles();
@@ -722,6 +722,8 @@ status_t CameraDeviceSession::ConfigureStreams(
 
   multi_res_reprocess_ = stream_config.multi_resolution_input_image;
 
+  stream_config_mode_ = stream_config.operation_mode;
+
   // TODO: We would ideally want this to be a part of CreateCaptureSession,
   // which internally calls IsStreamCombinationSupported. However this
   // IsStreamCombinationSupported doesn't match the
@@ -753,7 +755,8 @@ status_t CameraDeviceSession::ConfigureStreams(
       stream_config, kWrapperCaptureSessionEntries,
       external_capture_session_entries_, kCaptureSessionEntries,
       hwl_session_callback_, camera_allocator_hwl_, device_session_hwl_.get(),
-      &hal_config, camera_device_session_callback_.process_capture_result,
+      &hal_config, create_zsl_snapshot_process_block_,
+      camera_device_session_callback_.process_capture_result,
       camera_device_session_callback_.notify,
       camera_device_session_callback_.process_batch_capture_result,
       camera_device_session_callback_.notify_batch,
@@ -1268,6 +1271,8 @@ void CameraDeviceSession::CheckRequestForStreamBufferCacheManager(
     return;
   }
 
+  std::lock_guard<std::mutex> lock(request_record_lock_);
+
   // Note: This function should only be called if buffer_management_used_
   // is true.
   if (pending_request_streams_.empty()) {
@@ -1277,7 +1282,6 @@ void CameraDeviceSession::CheckRequestForStreamBufferCacheManager(
   // Add streams into pending_request_streams_
   uint32_t frame_number = request.frame_number;
   if (*need_to_process) {
-    std::lock_guard<std::mutex> lock(request_record_lock_);
     pending_results_.insert(frame_number);
     for (auto& stream_buffer : request.output_buffers) {
       bool is_hal_buffer_managed =
@@ -1454,7 +1458,11 @@ status_t CameraDeviceSession::ProcessCaptureRequest(
             OK) {
           ALOGE("%s: Tracking requested quota buffers failed", __FUNCTION__);
         }
-      } else if (requests.size() == 1) {
+      } else if (requests.size() == 1 ||
+                 stream_config_mode_ !=
+                     StreamConfigurationMode::kConstrainedHighSpeed) {
+        // Batch processing is only enabled for constrained high speed mode.
+        // For normal mode, process requests individually.
         std::shared_lock session_lock(capture_session_lock_);
         if (capture_session_ == nullptr) {
           ALOGE("%s: Capture session wasn't created.", __FUNCTION__);
@@ -1869,8 +1877,8 @@ status_t CameraDeviceSession::RegisterStreamsIntoCacheManagerLocked(
 }
 
 status_t CameraDeviceSession::RequestBuffersFromStreamBufferCacheManager(
-    int32_t stream_id, uint32_t num_buffers, std::vector<StreamBuffer>* buffers,
-    uint32_t frame_number) {
+    int32_t stream_id, uint32_t num_buffers,
+    std::vector<StreamBuffer>* buffers) {
   if (num_buffers != 1) {
     ALOGE(
         "%s: Only one buffer per request can be handled now. num_buffers = %d",
@@ -1903,8 +1911,8 @@ status_t CameraDeviceSession::RequestBuffersFromStreamBufferCacheManager(
   // to
   // ::android::hardware::camera::device::V3_5::StreamBufferRequestError.
   if (buffer_request_result.is_placeholder_buffer) {
-    ALOGI("%s: [sbc] Placeholder buffer returned for stream: %d, frame: %d",
-          __FUNCTION__, stream_id, frame_number);
+    ALOGI("%s: [sbc] Placeholder buffer returned for stream: %d", __FUNCTION__,
+          stream_id);
     {
       std::lock_guard<std::mutex> lock(request_record_lock_);
       placeholder_buffer_observed_.insert(buffer_request_result.buffer.buffer);
@@ -1912,9 +1920,9 @@ status_t CameraDeviceSession::RequestBuffersFromStreamBufferCacheManager(
   }
 
   ALOGV("%s: [sbc] => HWL Acquired buf[%p] buf_id[%" PRIu64
-        "] strm[%d] frm[%u] placeholder[%d]",
+        "] strm[%d] placeholder[%d]",
         __FUNCTION__, buffer_request_result.buffer.buffer,
-        buffer_request_result.buffer.buffer_id, stream_id, frame_number,
+        buffer_request_result.buffer.buffer_id, stream_id,
         buffer_request_result.is_placeholder_buffer);
 
   buffers->push_back(buffer_request_result.buffer);

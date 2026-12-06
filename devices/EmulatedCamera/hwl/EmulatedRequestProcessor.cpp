@@ -165,17 +165,13 @@ std::unique_ptr<Buffers> EmulatedRequestProcessor::CreateSensorBuffers(
     if (session_callback_.request_stream_buffers != nullptr) {
       std::vector<StreamBuffer> one_requested_buffer;
       status_t res = session_callback_.request_stream_buffers(
-          buffer.stream_id, 1, &one_requested_buffer, frame_number);
+          buffer.stream_id, 1, &one_requested_buffer);
       if (res != OK) {
         ALOGE("%s: request_stream_buffers failed: %s(%d)", __FUNCTION__,
               strerror(-res), res);
-        continue;
-      }
-      if (one_requested_buffer.size() != 1 ||
-          one_requested_buffer[0].buffer == nullptr) {
-        ALOGE("%s: request_stream_buffers failed to return a valid buffer",
-              __FUNCTION__);
-        continue;
+        // Fails to request a buffer. Mark as error.
+        one_requested_buffer.push_back(
+            {.stream_id = buffer.stream_id, .status = BufferStatus::kError});
       }
       requested_buffers.push_back(one_requested_buffer[0]);
     }

@@ -18,12 +18,14 @@
 #define HARDWARE_GOOGLE_CAMERA_HAL_GOOGLE_CAMERA_HAL_CAMERA_PROVIDER_H_
 
 #include <utils/Errors.h>
+
 #include <memory>
 
 #include "camera_buffer_allocator_hwl.h"
 #include "camera_device.h"
 #include "camera_provider_callback.h"
 #include "camera_provider_hwl.h"
+#include "entry_points.h"
 #include "vendor_tags.h"
 
 namespace android {
@@ -33,8 +35,7 @@ class CameraProvider {
   // Create a Camera Provider.
   // If camera_provider_hwl is nullptr, CameraProvider will try to open
   // a library containing the camera_provider_hwl implementation for the device.
-  static std::unique_ptr<CameraProvider> Create(
-      std::unique_ptr<CameraProviderHwl> camera_provider_hwl = nullptr);
+  static std::unique_ptr<CameraProvider> Create(const EntryPoints& entry_points);
   virtual ~CameraProvider();
 
   // Dump the camera provider states in fd.
@@ -76,15 +77,12 @@ class CameraProvider {
   CameraProvider() = default;
 
  private:
-  status_t Initialize(std::unique_ptr<CameraProviderHwl> camera_provider_hwl);
+  status_t Initialize(const EntryPoints& entry_points);
 
   // Initialize the vendor tag manager
   status_t InitializeVendorTags();
 
-  status_t CreateHwl(std::unique_ptr<CameraProviderHwl>* camera_provider_hwl);
-
-  // Provider library handle.
-  void* hwl_lib_handle_ = nullptr;
+  EntryPoints entry_points_;
 
   std::unique_ptr<CameraProviderHwl> camera_provider_hwl_;
 
@@ -95,8 +93,6 @@ class CameraProvider {
   // Combined list of vendor tags from HAL and HWL
   std::vector<VendorTagSection> vendor_tag_sections_;
 };
-
-extern "C" CameraProviderHwl* CreateCameraProviderHwl();
 
 }  // namespace google_camera_hal
 }  // namespace android

@@ -134,11 +134,9 @@ struct HwlPipelineCallback {
 // Callback to invoke to request buffers from HAL. Only in case of HFR, there
 // is a chance for the client to ask for more than one buffer each time
 // (in batch).
-// TODO(b/134959043): a more decoupled implementation of HAL Buffer Management
-//                    allowos us to remove the frame_number from the arg list.
-using HwlRequestBuffersFunc = std::function<status_t(
-    uint32_t /*stream_id*/, uint32_t /*num_buffers*/,
-    std::vector<StreamBuffer>* /*buffers*/, uint32_t /*frame_number*/)>;
+using HwlRequestBuffersFunc =
+    std::function<status_t(uint32_t /*stream_id*/, uint32_t /*num_buffers*/,
+                           std::vector<StreamBuffer>* /*buffers*/)>;
 
 // Callback to invoke to return buffers, acquired by HwlRequestBuffersFunc,
 // to HAL.

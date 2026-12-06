@@ -17,6 +17,9 @@
 #ifndef HARDWARE_GOOGLE_CAMERA_HAL_GOOGLE_CAMERA_HAL_CAMERA_DEVICE__SESSION_H_
 #define HARDWARE_GOOGLE_CAMERA_HAL_GOOGLE_CAMERA_HAL_CAMERA_DEVICE__SESSION_H_
 
+#include <android-base/thread_annotations.h>
+
+#include <functional>
 #include <map>
 #include <memory>
 #include <set>
@@ -27,6 +30,7 @@
 #include "camera_device_session_hwl.h"
 #include "capture_session.h"
 #include "capture_session_utils.h"
+#include "entry_points.h"
 #include "hal_camera_metadata.h"
 #include "hal_types.h"
 #include "hwl_types.h"
@@ -71,9 +75,6 @@ struct ThermalCallback {
   UnregisterThermalChangedCallbackFunc unregister_thermal_changed_callback;
 };
 
-// Entry point for getting an external capture session.
-using GetCaptureSessionFactoryFunc = ExternalCaptureSessionFactory* (*)();
-
 // CameraDeviceSession implements functions needed for the HIDL camera device
 // session interface, ICameraDeviceSession. It contains the methods to configure
 // and request captures from an active camera device.
@@ -87,7 +88,8 @@ class CameraDeviceSession {
   // lifetime of CameraDeviceSession
   static std::unique_ptr<CameraDeviceSession> Create(
       std::unique_ptr<CameraDeviceSessionHwl> device_session_hwl,
-      std::vector<GetCaptureSessionFactoryFunc> external_session_factory_entries,
+      CreateCaptureSessionFactoryFunc create_capture_session_factory,
+      CreateZslSnapshotProcessBlockFunc create_zsl_snapshot_process_block,
       CameraBufferAllocatorHwl* camera_allocator_hwl = nullptr);
 
   virtual ~CameraDeviceSession();
@@ -156,7 +158,8 @@ class CameraDeviceSession {
   status_t Initialize(
       std::unique_ptr<CameraDeviceSessionHwl> device_session_hwl,
       CameraBufferAllocatorHwl* camera_allocator_hwl,
-      std::vector<GetCaptureSessionFactoryFunc> external_session_factory_entries);
+      CreateCaptureSessionFactoryFunc create_capture_session_factory,
+      CreateZslSnapshotProcessBlockFunc create_zsl_snapshot_process_block);
 
   // Initialize callbacks from HWL and callbacks to the client.
   void InitializeCallbacks();
@@ -228,7 +231,7 @@ class CameraDeviceSession {
   // Request buffers from stream buffer cache manager
   status_t RequestBuffersFromStreamBufferCacheManager(
       int32_t stream_id, uint32_t num_buffers,
-      std::vector<StreamBuffer>* buffers, uint32_t frame_number);
+      std::vector<StreamBuffer>* buffers);
 
   // Register configured streams into stream buffer cache manager
   status_t RegisterStreamsIntoCacheManagerLocked(
@@ -258,7 +261,8 @@ class CameraDeviceSession {
       std::vector<std::unique_ptr<CaptureResult>> results);
 
   // Notify error message with error code for stream of frame[frame_number].
-  // Caller is responsible to make sure this function is called only once for any frame.
+  // Caller is responsible to make sure this function is called only once for
+  // any frame.
   void NotifyErrorMessage(uint32_t frame_number, int32_t stream_id,
                           ErrorCode error_code);
 
@@ -298,7 +302,7 @@ class CameraDeviceSession {
 
   // Load HAL external capture session libraries.
   status_t LoadExternalCaptureSession(
-      std::vector<GetCaptureSessionFactoryFunc> external_session_factory_entries);
+      CreateCaptureSessionFactoryFunc create_capture_session_factory);
 
   void InitializeZoomRatioMapper(HalCameraMetadata* characteristics);
 
@@ -384,10 +388,10 @@ class CameraDeviceSession {
   static std::vector<CaptureSessionEntryFuncs> kCaptureSessionEntries;
 
   // External capture session entry points
-  std::vector<ExternalCaptureSessionFactory*> external_capture_session_entries_;
+  std::vector<std::unique_ptr<ExternalCaptureSessionFactory>>
+      external_capture_session_entries_;
 
-  // Opened library handles that should be closed on destruction
-  std::vector<void*> external_capture_session_lib_handles_;
+  CreateZslSnapshotProcessBlockFunc create_zsl_snapshot_process_block_;
 
   // hwl allocator
   CameraBufferAllocatorHwl* camera_allocator_hwl_ = nullptr;
@@ -427,7 +431,8 @@ class CameraDeviceSession {
   // Map from frame number to a set of stream ids, which exist in
   // request[frame number] - only used by hal buffer managed streams
   // Protected by request_record_lock_;
-  std::map<uint32_t, std::set<int32_t>> pending_request_streams_;
+  std::map<uint32_t, std::set<int32_t>> pending_request_streams_
+      GUARDED_BY(request_record_lock_);
 
   // Set of requests that have been notified for ERROR_REQUEST during buffer
   // request stage.
@@ -468,6 +473,9 @@ class CameraDeviceSession {
 
   // Whether group concurrency is enabled.
   bool group_concurrency_enabled_ = false;
+
+  // Saved stream configuration mode.
+  StreamConfigurationMode stream_config_mode_ = StreamConfigurationMode::kNormal;
 };
 
 }  // namespace google_camera_hal

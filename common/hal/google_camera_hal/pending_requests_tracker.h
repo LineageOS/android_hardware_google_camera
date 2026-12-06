@@ -17,10 +17,15 @@
 #ifndef HARDWARE_GOOGLE_CAMERA_HAL_GOOGLE_CAMERA_HAL_PENDING_REQUESTS_TRACKER_H_
 #define HARDWARE_GOOGLE_CAMERA_HAL_GOOGLE_CAMERA_HAL_PENDING_REQUESTS_TRACKER_H_
 
+#include <condition_variable>
+#include <cstdint>
 #include <memory>
+#include <mutex>
 #include <set>
+#include <string>
 #include <unordered_map>
 #include <unordered_set>
+#include <vector>
 
 #include "hal_types.h"
 
@@ -78,6 +83,12 @@ class PendingRequestsTracker {
   PendingRequestsTracker() = default;
 
  private:
+  // Allow the test peer to access private methods for testing
+  friend class PendingRequestsTrackerTestPeer;
+
+  // Formulates and returns the status dump string.
+  std::string GenerateDumpString() const;
+
   // Duration to wait for when requesting buffer
   static constexpr uint32_t kAcquireBufferTimeoutMs = 50;
 
@@ -122,7 +133,7 @@ class PendingRequestsTracker {
   // Condition to signal when a buffer is returned to the client.
   std::condition_variable tracker_request_condition_;
 
-  std::mutex pending_requests_mutex_;
+  mutable std::mutex pending_requests_mutex_;
 
   // Map from stream ID to the stream's number of pending buffers.
   // It must have an entry for keys present in stream_max_buffers_.
@@ -133,7 +144,7 @@ class PendingRequestsTracker {
   // capture result or return stream buffer api.
   std::condition_variable tracker_acquisition_condition_;
 
-  std::mutex pending_acquisition_mutex_;
+  mutable std::mutex pending_acquisition_mutex_;
 
   // Map from stream ID to the stream's number of actually acquired buffers.
   // It must have an entry for keys present in stream_max_buffers_.

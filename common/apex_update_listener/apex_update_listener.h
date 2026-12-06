@@ -2,13 +2,10 @@
 
 #include <atomic>
 #include <functional>
-#include <optional>
 #include <set>
-#include <sstream>
 #include <string>
 #include <string_view>
 #include <thread>
-#include <utility>
 
 class ApexUpdateListener {
  private:
@@ -20,26 +17,14 @@ class ApexUpdateListener {
     std::string module_name;
     std::string module_path;
     std::string preinstalled_module_path;
-    int64_t version_code;
+    int64_t version_code = 0;
     std::string version_name;
-    bool is_factory;
-    bool is_active;
+    bool is_factory = false;
+    bool is_active = false;
 
-    auto AsTuple() const {
-      return std::make_tuple(is_active, is_factory, version_code, version_name,
-                             module_path, preinstalled_module_path, module_name);
-    }
+    std::strong_ordering operator<=>(
+        const ApexUpdateListener::Info& other) const = default;
 
-    bool operator<(const Info& other) const {
-      return AsTuple() < other.AsTuple();
-    }
-
-    bool operator==(const ApexUpdateListener::Info& other) const {
-      return !(other < *this) && !(*this < other);
-    }
-    bool operator!=(const ApexUpdateListener::Info& other) const {
-      return !(*this == other);
-    }
     template <typename T>
     friend auto& operator<<(T& stream, const ApexUpdateListener::Info& i) {
       return stream << "{ moduleName: " << i.module_name
@@ -67,15 +52,15 @@ class ApexUpdateListener {
       std::function<void(const std::set<Info>& last_versions,
                          const std::set<Info>& current_versions)>;
 
-  ApexUpdateListener(Sigil, const std::string& apex_name,
-                     const std::string& apex_info_list_file_name,
+  ApexUpdateListener(Sigil, std::string apex_name,
+                     std::string apex_info_list_file_name,
                      CallbackFunction callback, int fd, int wd,
-                     const std::set<Info>& last_info);
+                     std::set<Info> last_info);
 
   static std::unique_ptr<ApexUpdateListener> Make(
-      const std::string& apex_name, CallbackFunction callback,
+      std::string_view apex_name, CallbackFunction callback,
       bool invoke_with_initial_version = false,
-      const std::string& apex_info_list_file_name = "/apex/apex-info-list.xml");
+      std::string_view apex_info_list_file_name = "/apex/apex-info-list.xml");
 
   // We need some cleanup handling
   ~ApexUpdateListener();
@@ -91,6 +76,6 @@ class ApexUpdateListener {
   std::thread thread_;
 
   void ThreadFunction();
-  static std::optional<std::set<Info>> TrySlurpInfo(
-      const std::string& apex_name, const std::string& apex_info_list_file_name);
+  static std::set<Info> TrySlurpInfo(const std::string& apex_name,
+                                     const std::string& apex_info_list_file_name);
 };

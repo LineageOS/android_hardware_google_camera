@@ -19,30 +19,10 @@ package {
     default_applicable_licenses: ["Android-Apache-2.0"],
 }
 
-soong_config_module_type_import {
-    from: "hardware/google/camera/common/hal/Android.bp",
-    module_types: ["gch_hal_cc_defaults"],
-}
-
-gch_hal_cc_defaults {
-    name: "gch_hwl_linking_cc_defaults",
-    soong_config_variables: {
-        hwl_library: {
-            lyric: {
-                shared_libs: ["//vendor/google/services/LyricCameraHAL/src:liblyric_hwl"],
-            },
-            conditions_default: {
-                cflags: ["-DGCH_HWL_USE_DLOPEN=1"],
-            },
-        },
-    },
-}
-
 cc_library_shared {
     name: "libgooglecamerahal",
     defaults: [
         "google_camera_hal_defaults",
-        "gch_hwl_linking_cc_defaults",
     ],
     owner: "google",
     vendor: true,

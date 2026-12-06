@@ -22,6 +22,7 @@
 #include "camera_buffer_allocator_hwl.h"
 #include "camera_device_hwl.h"
 #include "camera_device_session.h"
+#include "entry_points.h"
 #include "hal_camera_metadata.h"
 #include "hwl_types.h"
 #include "profiler.h"
@@ -40,6 +41,7 @@ class CameraDevice {
   // lifetime of CameraDevice
   static std::unique_ptr<CameraDevice> Create(
       std::unique_ptr<CameraDeviceHwl> camera_device_hwl,
+      const EntryPoints& entry_points,
       CameraBufferAllocatorHwl* camera_allocator_hwl = nullptr);
 
   virtual ~CameraDevice();
@@ -118,8 +120,6 @@ class CameraDevice {
 
   void WarmUp();
 
-  status_t LoadExternalCaptureSession();
-
   std::unique_ptr<google::camera_common::Profiler> GetProfiler(uint32_t camere_id,
                                                                int option);
 
@@ -128,6 +128,7 @@ class CameraDevice {
 
  private:
   status_t Initialize(std::unique_ptr<CameraDeviceHwl> camera_device_hwl,
+                      const EntryPoints& entry_points,
                       CameraBufferAllocatorHwl* camera_allocator_hwl);
 
   static HwlMemoryConfig applied_memory_config_;
@@ -140,9 +141,8 @@ class CameraDevice {
   // hwl allocator
   CameraBufferAllocatorHwl* camera_allocator_hwl_ = nullptr;
 
-  std::vector<GetCaptureSessionFactoryFunc> external_session_factory_entries_;
-  // Opened library handles that should be closed on destruction
-  std::vector<void*> external_capture_session_lib_handles_;
+  CreateCaptureSessionFactoryFunc create_capture_session_factory_;
+  CreateZslSnapshotProcessBlockFunc create_zsl_snapshot_process_block_;
   // Stream use cases supported by this camera device
   std::map<uint32_t, std::set<int64_t>> camera_id_to_stream_use_cases_;
 };

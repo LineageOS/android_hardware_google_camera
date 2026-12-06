@@ -62,8 +62,6 @@ bool IsAcceptableThrottledFpsChange(const FpsRange& old_fps,
 constexpr char kRealtimeThreadSetProp[] =
     "persist.vendor.camera.realtimethread";
 
-constexpr uint32_t kMinSupportedSoftwareDenoiseDimension = 1000;
-
 bool IsDepthStream(const Stream& stream) {
   if (stream.stream_type == StreamType::kOutput &&
       stream.data_space == HAL_DATASPACE_DEPTH &&
@@ -148,15 +146,6 @@ bool IsYUVSnapshotStream(const Stream& stream) {
     return true;
   }
 
-  return false;
-}
-
-bool IsSoftwareDenoiseEligibleSnapshotStream(const Stream& stream) {
-  if (utils::IsYUVSnapshotStream(stream) ||
-      utils::IsJPEGSnapshotStream(stream)) {
-    return stream.width >= kMinSupportedSoftwareDenoiseDimension ||
-           stream.height >= kMinSupportedSoftwareDenoiseDimension;
-  }
   return false;
 }
 
@@ -640,7 +629,7 @@ const Stream* FindZslSnapshotStream(const StreamConfiguration& stream_config) {
   const Stream* snapshot_stream = nullptr;
   const Stream* fallback_stream = nullptr;
   for (const auto& stream : stream_config.streams) {
-    if (utils::IsSoftwareDenoiseEligibleSnapshotStream(stream)) {
+    if (utils::IsYUVSnapshotStream(stream) || utils::IsJPEGSnapshotStream(stream)) {
       if (stream.format == HAL_PIXEL_FORMAT_BLOB) {
         snapshot_stream = &stream;
         break;  // JPEG has the highest priority.

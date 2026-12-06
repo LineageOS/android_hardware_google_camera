@@ -37,7 +37,7 @@ class CaptureSessionWrapperProcessBlock : public ProcessBlock {
   // device_session_hwl and capture_session are owned by the caller and must be
   // valid during the lifetime of this CaptureSessionWrapperProcessBlock.
   static std::unique_ptr<CaptureSessionWrapperProcessBlock> Create(
-      const std::vector<ExternalCaptureSessionFactory*>&
+      const std::vector<std::unique_ptr<ExternalCaptureSessionFactory>>&
           external_capture_session_entries,
       const std::vector<CaptureSessionEntryFuncs>& capture_session_entries,
       HwlSessionCallback hwl_session_callback,
@@ -75,7 +75,7 @@ class CaptureSessionWrapperProcessBlock : public ProcessBlock {
 
  protected:
   CaptureSessionWrapperProcessBlock(
-      const std::vector<ExternalCaptureSessionFactory*>&
+      const std::vector<std::unique_ptr<ExternalCaptureSessionFactory>>&
           external_capture_session_entries,
       const std::vector<CaptureSessionEntryFuncs>& capture_session_entries,
       HwlSessionCallback hwl_session_callback,
@@ -115,7 +115,7 @@ class CaptureSessionWrapperProcessBlock : public ProcessBlock {
   ProcessCaptureResultFunc process_capture_result_;
   NotifyFunc notify_;
 
-  const std::vector<ExternalCaptureSessionFactory*>&
+  const std::vector<std::unique_ptr<ExternalCaptureSessionFactory>>&
       external_capture_session_entries_;
   const std::vector<CaptureSessionEntryFuncs>& capture_session_entries_;
   HwlSessionCallback hwl_session_callback_;

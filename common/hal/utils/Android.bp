@@ -17,6 +17,32 @@
 package {
     // See: http://go/android-license-faq
     default_applicable_licenses: ["Android-Apache-2.0"],
+    default_team: "trendy_team_pixel_camera_system_software",
+}
+
+cc_library_static {
+    name: "libgooglecamerahal_vendor_tag_utils",
+    defaults: ["google_camera_hal_defaults"],
+    owner: "google",
+    vendor_available: true,
+    host_supported: true,
+    srcs: [
+        "vendor_tag_utils.cc",
+    ],
+    shared_libs: [
+        "libbase",
+        "libcamera_metadata",
+        "libcutils",
+        "liblog",
+        "libutils",
+    ],
+    export_shared_lib_headers: [
+        "libcamera_metadata",
+    ],
+    export_include_dirs: ["."],
+    include_dirs: [
+        "system/media/private/camera/include",
+    ],
 }
 
 cc_library_shared {
@@ -36,7 +62,6 @@ cc_library_shared {
         "result_dispatcher.cc",
         "stream_buffer_cache_manager.cc",
         "utils.cc",
-        "vendor_tag_utils.cc",
         "zoom_ratio_mapper.cc",
         "zsl_buffer_manager.cc",
         "zsl_result_dispatcher.cc",
@@ -53,11 +78,37 @@ cc_library_shared {
         "libui",
         "libsync",
     ],
+    whole_static_libs: [
+        "libgooglecamerahal_vendor_tag_utils",
+    ],
     export_shared_lib_headers: [
         "lib_profiler",
     ],
     export_include_dirs: ["."],
     include_dirs: [
         "system/media/private/camera/include",
+    ],
+}
+
+cc_test {
+    name: "libgooglecamerahal_vendor_tag_utils_test",
+    defaults: ["google_camera_hal_defaults"],
+    owner: "google",
+    vendor_available: true,
+    host_supported: true,
+    srcs: [
+        "vendor_tag_utils_test.cc",
+    ],
+    shared_libs: [
+        "libbase",
+        "libcamera_metadata",
+        "libcutils",
+        "liblog",
+        "libutils",
+    ],
+    static_libs: [
+        "libgmock",
+        "libgtest",
+        "libgooglecamerahal_vendor_tag_utils",
     ],
 }

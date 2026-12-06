@@ -45,11 +45,12 @@ const std::string AidlCameraProvider::kProviderName = "internal";
 const std::regex AidlCameraProvider::kDeviceNameRegex(
     "device@([0-9]+\\.[0-9]+)/internal/(.+)");
 
-std::shared_ptr<AidlCameraProvider> AidlCameraProvider::Create() {
+std::shared_ptr<AidlCameraProvider> AidlCameraProvider::Create(
+    const google_camera_hal::EntryPoints& entry_points) {
   std::shared_ptr<AidlCameraProvider> provider =
       ndk::SharedRefBase::make<AidlCameraProvider>();
 
-  status_t res = provider->Initialize();
+  status_t res = provider->Initialize(entry_points);
   if (res != OK) {
     ALOGE("%s: Initializing AidlCameraProvider failed: %s(%d)", __FUNCTION__,
           strerror(-res), res);
@@ -59,8 +60,9 @@ std::shared_ptr<AidlCameraProvider> AidlCameraProvider::Create() {
   return provider;
 }
 
-status_t AidlCameraProvider::Initialize() {
-  google_camera_provider_ = CameraProvider::Create();
+status_t AidlCameraProvider::Initialize(
+    const google_camera_hal::EntryPoints& entry_points) {
+  google_camera_provider_ = CameraProvider::Create(entry_points);
   if (google_camera_provider_ == nullptr) {
     ALOGE("%s: Creating CameraProvider failed.", __FUNCTION__);
     return NO_INIT;

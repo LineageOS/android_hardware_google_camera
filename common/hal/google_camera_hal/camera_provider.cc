@@ -19,7 +19,6 @@
 #define ATRACE_TAG ATRACE_TAG_CAMERA
 #include "camera_provider.h"
 
-#include <dlfcn.h>
 #include <log/log.h>
 #include <utils/Trace.h>
 
@@ -36,10 +35,6 @@ namespace google_camera_hal {
 
 CameraProvider::~CameraProvider() {
   VendorTagManager::GetInstance().Reset();
-  if (hwl_lib_handle_ != nullptr) {
-    dlclose(hwl_lib_handle_);
-    hwl_lib_handle_ = nullptr;
-  }
 }
 
 status_t CameraProvider::DumpState(int fd) {
@@ -48,7 +43,7 @@ status_t CameraProvider::DumpState(int fd) {
 }
 
 std::unique_ptr<CameraProvider> CameraProvider::Create(
-    std::unique_ptr<CameraProviderHwl> camera_provider_hwl) {
+    const EntryPoints& entry_points) {
   ATRACE_NAME("CameraProvider::Create");
   auto provider = std::unique_ptr<CameraProvider>(new CameraProvider());
   if (provider == nullptr) {
@@ -56,7 +51,7 @@ std::unique_ptr<CameraProvider> CameraProvider::Create(
     return nullptr;
   }
 
-  status_t res = provider->Initialize(std::move(camera_provider_hwl));
+  status_t res = provider->Initialize(entry_points);
   if (res != OK) {
     ALOGE("%s: Initializing CameraProvider failed: %s (%d).", __FUNCTION__,
           strerror(-res), res);
@@ -66,9 +61,9 @@ std::unique_ptr<CameraProvider> CameraProvider::Create(
   return provider;
 }
 
-status_t CameraProvider::Initialize(
-    std::unique_ptr<CameraProviderHwl> camera_provider_hwl) {
+status_t CameraProvider::Initialize(const EntryPoints& entry_points) {
   ATRACE_NAME("CameraProvider::Initialize");
+  entry_points_ = entry_points;
   // Advertise the HAL vendor tags to the camera metadata framework before
   // creating a HWL provider.
   status_t res = VendorTagManager::GetInstance().AddTags(kHalVendorTagSections);
@@ -78,12 +73,14 @@ status_t CameraProvider::Initialize(
     return res;
   }
 
+  std::unique_ptr<CameraProviderHwl> camera_provider_hwl;
+  if (entry_points_.create_camera_provider) {
+    camera_provider_hwl = entry_points_.create_camera_provider();
+  }
+
   if (camera_provider_hwl == nullptr) {
-    status_t res = CreateHwl(&camera_provider_hwl);
-    if (res != OK) {
-      ALOGE("%s: Creating CameraProviderHwlImpl failed.", __FUNCTION__);
-      return NO_INIT;
-    }
+    ALOGE("%s: Creating CameraProviderHwlImpl failed.", __FUNCTION__);
+    return NO_INIT;
   }
 
   res = camera_provider_hwl->CreateBufferAllocatorHwl(&camera_allocator_hwl_);
@@ -283,48 +280,10 @@ status_t CameraProvider::CreateCameraDevice(
     return res;
   }
 
-  *device = CameraDevice::Create(
-      std::move(camera_device_hwl), camera_allocator_hwl_.get());
+  *device = CameraDevice::Create(std::move(camera_device_hwl), entry_points_,
+                                 camera_allocator_hwl_.get());
   if (*device == nullptr) {
     return NO_INIT;
-  }
-
-  return OK;
-}
-
-status_t CameraProvider::CreateHwl(
-    std::unique_ptr<CameraProviderHwl>* camera_provider_hwl) {
-  ATRACE_NAME("CameraProvider::CreateHwl");
-#if GCH_HWL_USE_DLOPEN
-  CreateCameraProviderHwl_t create_hwl;
-
-  ALOGI("%s:Loading %s library", __FUNCTION__, kCameraHwlLib.data());
-  hwl_lib_handle_ = dlopen(kCameraHwlLib.data(), RTLD_NOW);
-
-  if (hwl_lib_handle_ == nullptr) {
-    ALOGE("HWL loading %s failed due to error: %s", kCameraHwlLib.data(),
-          dlerror());
-    return NO_INIT;
-  }
-
-  create_hwl = (CreateCameraProviderHwl_t)dlsym(hwl_lib_handle_,
-                                                "CreateCameraProviderHwl");
-  if (create_hwl == nullptr) {
-    ALOGE("%s: dlsym failed (%s).", __FUNCTION__, kCameraHwlLib.data());
-    dlclose(hwl_lib_handle_);
-    hwl_lib_handle_ = nullptr;
-    return NO_INIT;
-  }
-
-  // Create the HWL camera provider
-  camera_provider_hwl->reset(create_hwl());
-#else
-  camera_provider_hwl->reset(CreateCameraProviderHwl());
-#endif
-
-  if (*camera_provider_hwl == nullptr) {
-    ALOGE("Error! Creating CameraProviderHwl failed");
-    return UNKNOWN_ERROR;
   }
 
   return OK;
